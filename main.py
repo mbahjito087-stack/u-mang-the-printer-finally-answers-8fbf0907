@@ -1,85 +1,62 @@
 #!/usr/bin/env python3
-"""The Printer Finally Answers: I have chosen violence.
+"""The Printer Finally Answers — one-line entry.
 
-A single line of text, 1 to 240 characters, that the office printer
-would finally say back to everyone staring at it: I have one job, and
-I have chosen violence. The line is fixed below; the program's only job
-is to place it, exactly as written, into ``entry.txt`` under the output
-directory the harness names (``$MAKEFUN_OUTPUT_DIR``, falling back to
-``/output``), then prove the file holds exactly that line.
-
-The bounty allows a single line of 1 to 240 characters. The program
-checks the length, that there is no newline, and that the line is not
-blank, writes the file, reads it back, and compares bytes, decoded text
-and length before reporting success. No network, no clock, no
-randomness: the same input always produces the same file.
+The office printer finally says back what it has been holding in
+through every jam, every cryptic error code, every thump on its side.
+The program writes that single line to /output/entry.txt, exactly as
+the gate expects: UTF-8 text, 1 to 240 characters, no trailing
+newline, so the file is byte for byte the line itself.
 """
 
-from __future__ import annotations
-
-import hashlib
+import argparse
 import os
 import sys
-from pathlib import Path
 
 LINE = "I have one job, and I have chosen violence."
-DEST_NAME = "entry.txt"
+
+DEFAULT_OUTPUT = "/output/entry.txt"
+
 MIN_CHARS = 1
 MAX_CHARS = 240
 
 
-def fail(message: str) -> int:
-    """Print a failure to stderr and return the failing exit code."""
-    print(f"error: {message}", file=sys.stderr)
-    return 1
-
-
-def check_line(text: str) -> str | None:
-    """Return a problem with the line, or None when it is acceptable."""
-    if "\n" in text or "\r" in text:
-        return "entry must be a single line"
-    if any(ord(ch) < 0x20 and ch not in ("\t",) for ch in text):
-        return "entry holds a control character"
-    if not MIN_CHARS <= len(text) <= MAX_CHARS:
-        return (
-            f"entry is {len(text)} characters, "
-            f"must be {MIN_CHARS}-{MAX_CHARS}"
+def validate(text):
+    """The gate only accepts 1-240 characters of real text."""
+    if not (MIN_CHARS <= len(text) <= MAX_CHARS):
+        raise ValueError(
+            "line must be %d-%d characters, got %d"
+            % (MIN_CHARS, MAX_CHARS, len(text))
         )
     if not text.strip():
-        return "entry must not be only whitespace"
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return "entry is not valid UTF-8"
-    return None
+        raise ValueError("line must not be only white space")
+    text.encode("utf-8")
 
 
-def run() -> int:
-    """Write the line to entry.txt and verify it, byte for byte."""
-    problem = check_line(LINE)
-    if problem is not None:
-        return fail(problem)
+def write_entry(text, path):
+    """Write the line byte for byte, no trailing newline added."""
+    validate(text)
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
 
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    dest = out_dir / DEST_NAME
-    payload = LINE.encode("utf-8")
-    dest.write_bytes(payload)
 
-    back = dest.read_bytes()
-    if back != payload:
-        return fail("entry.txt differs from the line after writing")
-    if back.decode("utf-8") != LINE:
-        return fail("entry.txt decodes to something other than the line")
-    if len(back.decode("utf-8")) != len(LINE):
-        return fail("entry.txt length differs from the line")
-
-    print(
-        f"wrote {dest} ({len(LINE)} chars, one line, "
-        f"sha256 {hashlib.sha256(back).hexdigest()})"
+def main(argv):
+    parser = argparse.ArgumentParser(
+        description="Write the printer's comeback line to entry.txt."
     )
+    parser.add_argument(
+        "path",
+        nargs="?",
+        default=DEFAULT_OUTPUT,
+        help="where to write the line (default: %(default)s)",
+    )
+    args = parser.parse_args(argv[1:])
+    write_entry(LINE, args.path)
+    sys.stdout.write(LINE + "\n")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(run())
+    raise SystemExit(main(sys.argv))
